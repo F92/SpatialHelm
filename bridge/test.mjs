@@ -350,5 +350,31 @@ const timeoutAg=gate('run_command')
 await new Promise(r=>setTimeout(r,110))
 assert(!s.isClientActive())
 assert.deepEqual(await timeoutAg,{})
-console.log('通过 · 多文件改动、三机配对、缩略图、原图鉴权、版本、重复请求与头显退出释放控制权')
+// 点过“停下”再退出头显：照样要停住，不能让任务接着跑
+s.watchClient(5000)
+s.stop=()=>{}
+const leave=()=>request('/action','dummy',{type:'leave',nonce:randomUUID()})
+async function halting(tool,id,begin){
+  assert.equal((await request('/state')).status,200)
+  await hook(tool,begin);const x=s.get(tool,id);s.state(x,'run')
+  await s.action({type:'stop',id:x.id,eventId:x.eventId});await leave()
+  assert(!s.isClientActive());assert(x.stopping);return x
+}
+const cl=(name,x={})=>hook('claude',{session_id:'halt',hook_event_name:name,...x})
+let h=await halting('claude','halt',{session_id:'halt',hook_event_name:'UserPromptSubmit',prompt:'开始'})
+assert.deepEqual(await cl('PostToolUse',{tool_name:'Read'}),{continue:false});assert.equal(h.state,'halt');assert(!h.stopping)
+assert.deepEqual(await cl('PreToolUse',{tool_name:'Write'}),{})
+// 回到电脑上又说了新的话，旧的“停下”作废
+h=await halting('claude','halt',{session_id:'halt',hook_event_name:'UserPromptSubmit',prompt:'再来'})
+assert.deepEqual(await cl('UserPromptSubmit',{prompt:'新的一轮'}),{});assert.deepEqual(await cl('PostToolUse',{tool_name:'Read'}),{});assert.equal(h.state,'run')
+// 命令跑得久也不作废；日志写明这一轮结束了，就算停住
+h=await halting('claude','halt',{session_id:'halt',hook_event_name:'UserPromptSubmit',prompt:'长命令'})
+h.stoppedAt-=300000;h.at-=400000;await scanner.scan();assert(h.stopping);assert.equal(h.state,'run')
+h.log={state:'review',at:Date.now()-9000};h.askedAt=h.ranAt=0;await scanner.scan();assert.equal(h.state,'halt')
+h=await halting('antigravity','halt',{conversationId:'halt',hookEventName:'PreInvocation'})
+assert.equal((await hook('antigravity',{conversationId:'halt',hookEventName:'PreToolUse',toolCall:{name:'write_file',args:{}}})).decision,'deny')
+assert.equal((await hook('antigravity',{conversationId:'halt',hookEventName:'PostInvocation'})).terminationBehavior,'terminate');assert.equal(h.state,'halt')
+await halting('dsh','session-1',{event:'approval',id:'session-1',tool:'read_file'})
+assert.equal((await hook('dsh',{event:'sync',id:'session-1',status:'running'})).stop,true)
+console.log('通过 · 多文件改动、三机配对、缩略图、原图鉴权、版本、重复请求、头显退出释放控制权与停下不丢')
 }finally{s.close();sock?.close();rmSync(base,{recursive:true,force:true})}

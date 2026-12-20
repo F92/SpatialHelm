@@ -38,7 +38,7 @@ export function handler(s,scanner,ms=42000){
       t.lastPluginState=e.status
       if(e.status==='running'&&!t.stopping&&t.state!=='run'&&!t.prompt)s.state(t,'run')
       if(t.applied!==e.applied){t.applied=e.applied;s.touch()}
-      if(!s.isClientActive())return {policy:e.applied&&e.applied!=='ask'?'ask':undefined,stop:false}
+      if(!s.isClientActive())return {policy:e.applied&&e.applied!=='ask'?'ask':undefined,stop:!!t.stopping}
       const policy=s.policy.get(t)
       // 跟随电脑时不下发权限；只有头显之前改过，才退回逐条询问
       const want=policy==='follow'?(e.applied&&e.applied!=='ask'?'ask':undefined):t.requestPolicy||((policy!=='ask'||s.data.sessions[t.id])?policy:undefined)
@@ -55,7 +55,9 @@ export function handler(s,scanner,ms=42000){
     if(event==='StopFailure'){
       s.fail(t,e.error_details||e.last_assistant_message||e.error);return {}
     }
-    if(t.stopping&&s.isClientActive()){
+    // 在电脑上又说了新的话或重新打开会话：之前的“停下”只管上一轮
+    if(t.stopping&&(event==='UserPromptSubmit'||event==='SessionStart'&&e.source!=='compact')){delete t.stopping;s.touch()}
+    if(t.stopping){
       if(!ag||['PreInvocation','PostInvocation','Stop'].includes(event)){
         s.state(t,'halt','halt')
         if(ag)return event==='Stop'?{}:{injectSteps:[{errorMessage:{userMessage:'已从 PICO 主控台请求停止'}}],terminationBehavior:'terminate'}
@@ -73,7 +75,7 @@ export function handler(s,scanner,ms=42000){
         if(!s.dry&&t.edited)capture(s,t)
         if(!s.isClientActive()||e.continuationActive||e.stop_hook_active)return {}
         const msg=s.take(t)||await s.sleep(t,ag&&t.proc?Math.min(ms,4000):ms,signal)
-        if(t.stopping&&s.isClientActive()){s.state(t,'halt','halt');return ag?{}:{continue:false}}
+        if(t.stopping){s.state(t,'halt','halt');return ag?{}:{continue:false}}
         if(msg){append(t,'me',msg);t.askedAt=Date.now();s.state(t,'run');return ag?{decision:'continue',reason:msg}:{rewake:msg}}
       }
       return {}

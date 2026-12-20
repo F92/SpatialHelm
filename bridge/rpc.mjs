@@ -28,7 +28,7 @@ export function connect(cwd, onEvent, onClose) {
   return {call,reply:(id,result)=>send({id,result}),reject:id=>send({id,error:{code:-32601,message:'Unsupported'}}),
     close:()=>child.kill(),
     async init(){
-      await call('initialize',{clientInfo:{name:'pico_desk',title:'SpatialHelm',version:'0.5.0'},capabilities:{experimentalApi:true}})
+      await call('initialize',{clientInfo:{name:'pico_desk',title:'SpatialHelm',version:'0.5.1'},capabilities:{experimentalApi:true}})
       send({method:'initialized'})
     }}
 }

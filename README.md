@@ -3,7 +3,7 @@
   <h1>SpatialHelm · Agent 主控台</h1>
   <p><strong>面向 PICO Space Pro 的原生空间 AI Agent 控制中心</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.5.0-4273B8?style=flat-square" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.5.1-4273B8?style=flat-square" />
     <img alt="Platform" src="https://img.shields.io/badge/host-macOS%20tested-111111?style=flat-square&logo=apple&logoColor=white" />
     <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.0.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white" />
     <img alt="PICO Spatial SDK" src="https://img.shields.io/badge/PICO%20Spatial%20SDK-6.3.4-00A4FF?style=flat-square" />
@@ -36,7 +36,7 @@
 
 - **多引擎统一看板** — 同时接入 **Claude Code**、**Codex**、**Antigravity** 与 **DeepSeek Harness**，按项目横向滑动管理，每个项目列自动将**最新有消息的对话置顶**，支持多台 Mac（最多 3 台）合并到同一头显。
 - **空间多窗口与眼手交互聚焦** — 打开应用直入分体式主界面（左侧设备/用量/设置、上方通知栏、中间项目列、底部筛选与新建）；点开会话或设置时，独立窗口直接在主界面**正前方**弹出（最多同时 3 个，可自由拖拽与缩放）。针对眼动追踪 + 捏合手势提供系统进程外高对比度注视聚焦边框，采用零动画极速渲染。
-- **细粒度权限与退出即归还控制权** — 提供「跟随电脑 / 需我批准 / Auto / 只读」四档策略，按会话 → 引擎默认 → 全局默认逐级覆盖；审批按钮解锁前需等待 `0.7s`。**关闭头显应用、切回桌面或摘下头显休眠时，桥接服务会自动立即释放所有挂起会话，将控制权无缝交回电脑。**
+- **细粒度权限与退出即归还控制权** — 提供「跟随电脑 / 需我批准 / Auto / 只读」四档策略，按会话 → 引擎默认 → 全局默认逐级覆盖；审批按钮解锁前需等待 `0.7s`。**关闭头显应用、切回桌面或摘下头显休眠时，桥接服务会自动立即释放所有挂起会话，将控制权无缝交回电脑。**已经点过的「停下」仍会生效，直到那一轮真正停住。
 - **轻量、零外部桥接依赖** — 桥接层纯使用 Node.js 内置模块与权限为 `0600` 的本机 Unix 套接字；头显与电脑之间通过证书固定（Certificate Pinning）的 HTTPS 局域网通道通信。
 
 ---
@@ -77,7 +77,7 @@ flowchart LR
 - **Gradle** 8.10.2（加入 `PATH`，仅本地编译时需要）
 - 已授权的 PICO Space Pro（`swan`）及同一局域网环境
 
-> 若使用 GitHub Release 中附带的同签名预编译包，可将 `SpatialHelm-v0.5.0-debug.apk` 与 `SpatialHelm-v0.5.0-release.apk` 分别放入 `app/build/outputs/apk/debug/app-debug.apk` 和 `app/build/outputs/apk/release/app-release.apk`，跳过步骤 1 的 Gradle 编译直接配对安装。首次从源码构建请去掉 `--offline` 以下载依赖。
+> 若使用 GitHub Release 中附带的同签名预编译包，可将 `SpatialHelm-v0.5.1-debug.apk` 与 `SpatialHelm-v0.5.1-release.apk` 分别放入 `app/build/outputs/apk/debug/app-debug.apk` 和 `app/build/outputs/apk/release/app-release.apk`，跳过步骤 1 的 Gradle 编译直接配对安装。首次从源码构建请去掉 `--offline` 以下载依赖。
 
 ### 1. 测试与构建
 
@@ -243,7 +243,7 @@ SpatialHelm/
 
 本仓库源码基于 [MIT License](LICENSE) 开源。外部依赖（构建时拉取，未随仓库分发）各自遵循其原有协议，包括但不限于：
 
-- `ru.noties:jlatexmath-android:0.2.0`（GPL-2.0）— 若需分发预编译 APK，请先评估或替换该依赖
+- `ru.noties:jlatexmath-android:0.2.0`（GPL-2.0-or-later，附 Classpath 例外）— 未经修改地打包在预编译 APK 中，源码见 [noties/jlatexmath-android](https://github.com/noties/jlatexmath-android)，自带字体各自遵循其原有许可
 - `com.pico.spatial:*:6.3.4`（PICO Spatial SDK，专有协议）
 
 ---

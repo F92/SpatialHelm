@@ -86,8 +86,8 @@ export class Store{
     this.clientActive=false;this.clientSeenAt=0
     this.policy.release(undefined,'passthrough')
     for(const finish of this.waiters.values())finish('')
+    // 已经点过的“停下”留着，直到真的停住；退出头显不等于反悔
     for(const t of this.tasks.values()){
-      delete t.stopping
       if(t.queue.length)t.queue=[]
       if(t.owned&&!t.turn){t.owned=false;t.live=false}
     }

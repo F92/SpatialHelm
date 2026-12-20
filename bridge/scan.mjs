@@ -253,12 +253,13 @@ export class Scanner{
       for(const t of this.s.tasks.values()){
         if(t.plugin&&Date.now()-t.hookAt>4500){delete t.plugin;t.live=false;this.s.touch()}
         if(t.live&&!t.owned&&!t.proc&&Date.now()-t.hookAt>600000&&!t.prompt)t.live=false
-        if(t.stopping&&!t.proc&&!t.owned&&Date.now()-(t.stoppedAt||t.at)>60000){t.stopping=false;t.live=false;this.s.touch()}
+        // Claude 一条命令最长能跑 10 分钟，跑完才有机会停；其他工具等 1 分钟
+        if(t.stopping&&!t.proc&&!t.owned&&Date.now()-(t.stoppedAt||t.at)>(t.tool==='claude'?660000:60000)){t.stopping=false;t.live=false;this.s.touch()}
         // 钩子最后说在跑，可日志早已写明这一轮结束：以日志为准
-        if(t.state==='run'&&t.log?.state==='review'&&t.log.at>(t.askedAt||0)&&!t.prompt&&!t.proc&&!t.owned&&!t.plugin&&!t.stopping&&Date.now()-Math.max(t.log.at,t.ranAt||0)>6000)
-          this.s.state(t,'review',undefined,t.log.at)
-        if(!t.prompt&&!t.proc&&!t.owned&&['run','wait'].includes(t.state)&&t.need!=='fail'&&!t.plugin&&Date.now()-t.at>(t.locked?1800000:300000))
-          this.s.state(t,t.stopping?'halt':'review',undefined,t.at)
+        if(t.state==='run'&&t.log?.state==='review'&&t.log.at>(t.askedAt||0)&&!t.prompt&&!t.proc&&!t.owned&&!t.plugin&&(!t.stopping||t.log.at>t.stoppedAt)&&Date.now()-Math.max(t.log.at,t.ranAt||0)>6000)
+          this.s.state(t,t.stopping?'halt':'review',t.stopping?'halt':undefined,t.log.at)
+        if(!t.prompt&&!t.proc&&!t.owned&&!t.stopping&&['run','wait'].includes(t.state)&&t.need!=='fail'&&!t.plugin&&Date.now()-t.at>(t.locked?1800000:300000))
+          this.s.state(t,'review',undefined,t.at)
       }
     }finally{this.busy=false}
   }
