@@ -1,0 +1,10 @@
+<resources>
+    <array name="icon_3d_list">
+        <item>@drawable/desk_mark</item>
+        <item>@drawable/desk_base</item>
+    </array>
+    <array name="icon_sdf_list">
+        <item>@drawable/desk_mark_sdf</item>
+        <item>@drawable/desk_base_sdf</item>
+    </array>
+</resources>
