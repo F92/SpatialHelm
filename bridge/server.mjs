@@ -18,6 +18,7 @@ const file=name=>readFileSync('.private/'+name)
 const config=JSON.parse(file('server.json'))
 
 const s=new Store(),scanner=new Scanner(s),images=new Images()
+s.watchClient(5000)
 s.engines=setup('--status')
 for(const path of [config.root,...(config.workspaces||[])])if(path)s.workspaces.add(path)
 const c=codex(s,config.root)
@@ -61,7 +62,7 @@ await scanner.scan()
 server.listen(config.port,config.address,()=>{
   console.log('主控台已启动',config.port,'近期会话',s.snapshot().tasks.length)
   const hooks=ipc(handler(s,scanner))
-  const timer=setInterval(()=>scanner.scan().catch(()=>console.warn('会话同步暂时失败')),1200)
+  const timer=setInterval(()=>{s.isClientActive();scanner.scan().catch(()=>console.warn('会话同步暂时失败'))},1200)
   c.init().then(()=>console.log('Codex 已连接')).catch(()=>console.warn('Codex 接口暂不可用'))
   const readUsage=()=>{usage(s);claudeUsage(s).catch(()=>{})}
   readUsage()

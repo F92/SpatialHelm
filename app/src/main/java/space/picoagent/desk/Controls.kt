@@ -1,8 +1,7 @@
 package space.picoagent.desk
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.BasicText
@@ -21,9 +20,10 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import com.pico.spatial.ui.design.TextArea
 import com.pico.spatial.ui.design.TextFieldDefaults
+import com.pico.spatial.ui.foundation.haptic.controllerHapticFeedback
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
-import com.pico.spatial.ui.foundation.material.backgroundMaterial
-import com.pico.spatial.ui.platform.Material
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffectGroup
+import com.pico.spatial.ui.foundation.hover.tween
 
 // 一套配色：安静的底色、一个主色、一种只表示“在等你”的暖色。都是平色，不用渐变
 class Tone(val wash:Color,val line:Color,val ink:Color)
@@ -64,31 +64,11 @@ val Warm get()=skin.warm
         onTextLayout={cut?.invoke(it.hasVisualOverflow)},maxLines=lines,overflow=TextOverflow.Ellipsis)
 }
 
-// 影子只算一次就存着，大小一样的共用。按四分之一的清晰度画，反正是糊的
-private val shades=android.util.LruCache<List<Int>,ImageBitmap>(72)
-private fun shade(w:Float,h:Float,r:RoundRect,blur:Float):ImageBitmap{
-    val k=.25f
-    val pad=blur*2
-    val key=listOf(w.toInt(),h.toInt(),blur.toInt(),r.topLeftCornerRadius.x.toInt(),r.topRightCornerRadius.x.toInt(),r.bottomRightCornerRadius.x.toInt(),r.bottomLeftCornerRadius.x.toInt())
-    return shades.get(key)?:android.graphics.Bitmap.createBitmap(((w+pad*2)*k).toInt()+1,((h+pad*2)*k).toInt()+1,android.graphics.Bitmap.Config.ARGB_8888).also{bmp->
-        val c=android.graphics.Canvas(bmp);c.scale(k,k);c.translate(pad,pad)
-        val paint=android.graphics.Paint(1).apply{color=0x1c1d2b3a;maskFilter=android.graphics.BlurMaskFilter(blur,android.graphics.BlurMaskFilter.Blur.NORMAL)}
-        c.drawPath(Path().apply{addRoundRect(r)}.asAndroidPath(),paint)
-    }.asImageBitmap().also{shades.put(key,it)}
-}
-// 每一块都是独立的平色片，只靠很淡的影子和背后分开
-fun Modifier.plate(shape:Shape,fill:Color=Paper,shadow:Int=10)=drawWithCache{
-    val o=shape.createOutline(size,layoutDirection,this@drawWithCache)
-    val round=when(o){is Outline.Rounded->o.roundRect;is Outline.Rectangle->RoundRect(o.rect);is Outline.Generic->RoundRect(o.path.getBounds())}
-    val same=o !is Outline.Generic&&round.isSimple
-    val path=if(same)null else Path().apply{if(o is Outline.Generic)addPath(o.path) else addRoundRect(round)}
-    val blur=shadow.dp.toPx()
-    val soft=if(shadow>0&&size.width>=1&&size.height>=1)shade(size.width,size.height,round,blur) else null
-    val from=IntOffset(-(blur*2).toInt(),(-blur*2+blur*.35f).toInt())
-    onDrawBehind{
-        if(soft!=null)drawImage(soft,dstOffset=from,dstSize=IntSize(soft.width*4,soft.height*4),filterQuality=FilterQuality.Low)
-        if(path==null)drawRoundRect(fill,cornerRadius=round.topLeftCornerRadius) else drawPath(path,fill)
-    }
+// 每一块都是独立的平色片，用轻量描边代替离屏模糊阴影位图，避免滚动与多卡片叠绘开销
+fun Modifier.plate(shape:Shape,fill:Color=Paper,shadow:Int=10)=when{
+    shadow>=20->background(fill,shape).border(1.5.dp,skin.ink.copy(alpha=.14f),shape)
+    shadow>0&&(fill==Paper||fill==Warm)->background(fill,shape).border(1.dp,Edge,shape)
+    else->background(fill,shape)
 }
 fun Modifier.plate(r:Int,fill:Color=Paper,shadow:Int=10)=plate(RoundedCornerShape(r.dp),fill,shadow)
 // 标志里的两个半圆，也是整套界面的造型：左帽和右帽
@@ -103,24 +83,47 @@ val CapRight=RoundedCornerShape(topStart=10.dp,bottomStart=10.dp,topEnd=46.dp,bo
 }
 // 放内容的浅底，不描边也不凹陷
 fun Modifier.sheet(r:Int=26,color:Color=Wash)=background(color,RoundedCornerShape(r.dp))
-// 滚动内容在边缘慢慢淡出，不被硬切一刀
-fun Modifier.fade(edge:Int=22,across:Boolean=false,head:Boolean=true,tail:Boolean=true)=if(!head&&!tail)this else graphicsLayer{compositingStrategy=CompositingStrategy.Offscreen}.drawWithContent{
-    drawContent()
-    val e=edge.dp.toPx()
-    val inn=listOf(Clear,White);val out=listOf(White,Clear)
-    if(across){
-        if(head)drawRect(Brush.horizontalGradient(inn,0f,e),size=Size(e,size.height),blendMode=BlendMode.DstIn)
-        if(tail)drawRect(Brush.horizontalGradient(out,size.width-e,size.width),Offset(size.width-e,0f),Size(e,size.height),blendMode=BlendMode.DstIn)
-    }else{
-        if(head)drawRect(Brush.verticalGradient(inn,0f,e),size=Size(size.width,e),blendMode=BlendMode.DstIn)
-        if(tail)drawRect(Brush.verticalGradient(out,size.height-e,size.height),Offset(0f,size.height-e),Size(size.width,e),blendMode=BlendMode.DstIn)
+// 关闭滚动容器边缘的 Offscreen 离屏混合，避免每帧分配和合成整屏纹理
+fun Modifier.fade(edge:Int=22,across:Boolean=false,head:Boolean=true,tail:Boolean=true)=this
+fun Modifier.tap(shape:Shape,action:()->Unit)=clip(shape).spatialHoverEffect().clickable(onClick=action)
+fun Modifier.tap(shape:Shape,hand:MutableInteractionSource,action:()->Unit)=clip(shape).spatialHoverEffect().clickable(onClick=action)
+fun Modifier.tap(r:Int,hand:MutableInteractionSource,action:()->Unit)=tap(RoundedCornerShape(r.dp),hand,action)
+fun Modifier.tap(r:Int=22,action:()->Unit)=tap(RoundedCornerShape(r.dp),action)
+
+// 眼手交互专用聚焦容器：由系统进程外合成器响应视线注视，在亮底/深底按钮与选项上即时显示高对比度聚焦描边与底色提亮，零应用端重组开销
+@Composable fun FocusBox(
+    shape:Shape,
+    mod:Modifier=Modifier,
+    surface:Modifier=Modifier,
+    onDark:Boolean=false,
+    enabled:Boolean=true,
+    hand:MutableInteractionSource=touch(),
+    onClick:(()->Unit)?=null,
+    contentAlignment:Alignment=Alignment.Center,
+    content:@Composable BoxScope.()->Unit
+){
+    val hoverFill=if(onDark)White.copy(alpha=.18f) else Blue.copy(alpha=.12f)
+    val hoverRing=if(onDark)White.copy(alpha=.92f) else Blue.copy(alpha=.85f)
+    Box(
+        mod.clip(shape)
+            .then(if(enabled)Modifier.spatialHoverEffectGroup().spatialHoverEffect() else Modifier)
+            .then(surface)
+            .then(if(enabled&&onClick!=null)Modifier.clickable(hand,LocalIndication.current,onClick=onClick).controllerHapticFeedback(interactionSource=hand) else Modifier),
+        contentAlignment=contentAlignment
+    ){
+        content()
+        if(enabled)Box(
+            Modifier.matchParentSize()
+                .spatialHoverEffect{
+                    animation(tween(durationMillis=85)){
+                        alpha(if(it.isActive)1f else 0f)
+                    }
+                }
+                .background(hoverFill,shape)
+                .border(2.dp,hoverRing,shape)
+        )
     }
 }
-fun Modifier.tap(shape:Shape,action:()->Unit)=clip(shape).spatialHoverEffect().clickable(onClick=action)
-// 和 push 用同一个 hand，整块跟着手指缩放
-fun Modifier.tap(shape:Shape,hand:androidx.compose.foundation.interaction.MutableInteractionSource,action:()->Unit)=clip(shape).spatialHoverEffect().clickable(hand,null,onClick=action)
-fun Modifier.tap(r:Int,hand:androidx.compose.foundation.interaction.MutableInteractionSource,action:()->Unit)=tap(RoundedCornerShape(r.dp),hand,action)
-fun Modifier.tap(r:Int=22,action:()->Unit)=tap(RoundedCornerShape(r.dp),action)
 
 @Composable fun Glyph(path:String,size:Int=20,color:Color=Ink,width:Float=2f,mod:Modifier=Modifier){
     val shape=remember(path){androidx.core.graphics.PathParser.createPathFromPathData(path)!!.asComposePath()}
@@ -144,48 +147,48 @@ object Icon{
 // 手势点得准的最小尺寸：圆钮 56，按钮高 54
 @Composable fun Round(icon:String,size:Int=56,fill:Color=Wash,tint:Color=Blue,turn:Float=0f,action:()->Unit){
     val hand=touch()
-    val back by animateColorAsState(fill,tween(200),label="fill");val ink by animateColorAsState(tint,tween(200),label="tint")
-    val angle by animateFloatAsState(turn,Move.soft(),label="turn")
-    Box(Modifier.push(hand,.88f).size(size.dp).drawBehind{drawCircle(back)}.tap(size/2,hand,action),contentAlignment=Alignment.Center){Glyph(icon,(size*.4).toInt(),ink,2f,Modifier.rotate(angle))}
+    FocusBox(CircleShape,Modifier.size(size.dp),Modifier.background(fill,CircleShape),onDark=fill==Blue,hand=hand,onClick=action){
+        Glyph(icon,(size*.4).toInt(),tint,2f,if(turn==0f)Modifier else Modifier.rotate(turn))
+    }
 }
 // 主按钮是钴蓝实底，次按钮是浅蓝底
 @Composable fun Btn(text:String,main:Boolean=false,mod:Modifier=Modifier,enabled:Boolean=true,height:Int=54,action:()->Unit){
     val hand=touch()
-    val clear by animateFloatAsState(if(enabled)1f else .45f,tween(200),label="clear")
-    Box(mod.push(hand).height(height.dp).graphicsLayer{alpha=clear}
-        .plate(CircleShape,if(main)Blue else Wash,0)
-        .then(if(enabled)Modifier.tap(height/2,hand,action) else Modifier).padding(horizontal=22.dp),contentAlignment=Alignment.Center){
-        Label(text,17,if(main)White else Blue,true)
+    FocusBox(CircleShape,mod.height(height.dp).alpha(if(enabled)1f else .45f),Modifier.plate(CircleShape,if(main)Blue else Wash,0),onDark=main,enabled=enabled,hand=hand,onClick=action){
+        Box(Modifier.padding(horizontal=22.dp),contentAlignment=Alignment.Center){
+            Label(text,17,if(main)White else Blue,true)
+        }
     }
 }
 @Composable fun Mini(text:String,color:Color=Blue,enabled:Boolean=true,action:()->Unit){
     val hand=touch()
-    Box(Modifier.push(hand).heightIn(min=48.dp).alpha(if(enabled)1f else .45f).then(if(enabled)Modifier.tap(20,hand,action) else Modifier).padding(horizontal=14.dp),contentAlignment=Alignment.Center){Label(text,16,color,true)}
+    FocusBox(RoundedCornerShape(20.dp),Modifier.heightIn(min=48.dp).alpha(if(enabled)1f else .45f),enabled=enabled,hand=hand,onClick=action){
+        Box(Modifier.padding(horizontal=14.dp),contentAlignment=Alignment.Center){Label(text,16,color,true)}
+    }
 }
 @Composable fun Tab(name:String,count:String,on:Boolean,mod:Modifier=Modifier,action:()->Unit){
-    Row(mod.height(52.dp).tap(26,action).padding(horizontal=20.dp),
-        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
-        Label(name,16,if(on)Blue else Muted,true)
-        if(count!="")Label(count,14,Muted)
+    FocusBox(RoundedCornerShape(26.dp),mod.height(52.dp),onClick=action){
+        Row(Modifier.padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
+            Label(name,16,if(on)Blue else Muted,true)
+            if(count!="")Label(count,14,Muted)
+        }
     }
 }
 @Composable fun Toggle(on:Boolean,flip:()->Unit){
-    val track by animateColorAsState(if(on)Blue else Muted.copy(alpha=.4f),tween(200),label="track")
-    val x by animateDpAsState(if(on)30.dp else 0.dp,Move.pop(),label="thumb")
-    Box(Modifier.size(68.dp,38.dp).background(track,CircleShape).tap(19,flip).padding(4.dp)){
-        Box(Modifier.offset(x=x).size(30.dp).background(White,CircleShape))
+    val track=if(on)Blue else Muted.copy(alpha=.4f)
+    val x=if(on)30.dp else 0.dp
+    FocusBox(CircleShape,Modifier.size(68.dp,38.dp),Modifier.background(track,CircleShape),onDark=on,onClick=flip,contentAlignment=Alignment.CenterStart){
+        Box(Modifier.padding(4.dp)){
+            Box(Modifier.offset(x=x).size(30.dp).background(White,CircleShape))
+        }
     }
 }
 @Composable fun Ring(fraction:Float?,tint:Color=Blue,size:Int=24,track:Color=Blue.copy(alpha=.18f)){
-    val start=if(fraction==null){
-        val clock=rememberInfiniteTransition(label="running")
-        clock.animateFloat(0f,360f,infiniteRepeatable(tween(2400,easing=LinearEasing)),label="arc").value
-    } else -90f
-    val sweep by animateFloatAsState(360*(fraction?:.28f).coerceIn(0f,1f),spring(.9f,160f),label="progress")
+    val sweep=360f*(fraction?:.32f).coerceIn(0f,1f)
     Canvas(Modifier.size(size.dp).padding((size/8f).dp)){
         val stroke=Stroke(width=size.dp.toPx()/8.5f,cap=StrokeCap.Round)
         drawCircle(track,style=stroke)
-        if(sweep>0)drawArc(tint,start,sweep,false,style=stroke)
+        if(sweep>0f)drawArc(tint,-90f,sweep,false,style=stroke)
     }
 }
 @Composable fun Bang(size:Int=24,tint:Color=Coral)=Canvas(Modifier.size(size.dp)){
@@ -214,15 +217,16 @@ class Menu(val options:List<Pair<String,String>>,val picked:String,val anchor:Re
 @Composable fun Select(d:Desk,value:String,options:List<Pair<String,String>>,picked:String,mod:Modifier=Modifier,label:String="",wide:Boolean=false,pick:(String)->Unit){
     var box by remember{mutableStateOf(Rect.Zero)}
     val hand=touch()
-    Row(mod.onGloballyPositioned{box=it.boundsInRoot()}.push(hand,.97f).height(52.dp).background(Wash,CircleShape)
-        .tap(26,hand){d.menu=Menu(options,picked,box,pick)}.padding(start=18.dp,end=14.dp),
-        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        if(label!="")Label(label,14,Muted)
-        Label(value,16,Ink,true,Modifier.weight(1f,wide))
-        Glyph(Icon.down,16,Muted)
+    FocusBox(CircleShape,mod.onGloballyPositioned{box=it.boundsInRoot()}.height(52.dp),Modifier.background(Wash,CircleShape),hand=hand,onClick={d.menu=Menu(options,picked,box,pick)}){
+        Row(Modifier.then(if(wide)Modifier.fillMaxWidth() else Modifier).padding(start=18.dp,end=14.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            if(label!="")Label(label,14,Muted)
+            Label(value,16,Ink,true,if(wide)Modifier.weight(1f) else Modifier.weight(1f,false))
+            Glyph(Icon.down,16,Muted)
+        }
     }
 }
-@Composable fun MenuView(d:Desk,m:Menu,p:()->Float={1f})=BoxWithConstraints(Modifier.fillMaxSize().still(d.menu!==m).clickable(remember{androidx.compose.foundation.interaction.MutableInteractionSource()},null){d.menu=null}){
+@Composable fun MenuView(d:Desk,m:Menu,p:()->Float={1f})=BoxWithConstraints(Modifier.fillMaxSize().still(d.menu!==m).clickable(remember{MutableInteractionSource()},null){d.menu=null}){
     val density=androidx.compose.ui.platform.LocalDensity.current
     val spot=with(density){DpRect(m.anchor.left.toDp(),m.anchor.top.toDp(),m.anchor.right.toDp(),m.anchor.bottom.toDp())}
     val w=maxOf(spot.right-spot.left,290.dp)
@@ -230,11 +234,14 @@ class Menu(val options:List<Pair<String,String>>,val picked:String,val anchor:Re
     val x=(spot.right-w).coerceIn(12.dp,maxOf(12.dp,maxWidth-w-12.dp))
     val below=spot.bottom+8.dp+h<maxHeight-12.dp
     val y=(if(below)spot.bottom+8.dp else spot.top-8.dp-h).coerceIn(12.dp,maxOf(12.dp,maxHeight-h-12.dp))
+    val optShape=RoundedCornerShape(26.dp)
     // 从按钮那一边长出来
-    Column(Modifier.offset(x,y).size(w,h).lift(44).graphicsLayer{val v=p();alpha=v.coerceIn(0f,1f);scaleX=.94f+.06f*v;scaleY=.8f+.2f*v;transformOrigin=TransformOrigin(.5f,if(below)0f else 1f);compositingStrategy=CompositingStrategy.ModulateAlpha}.plate(34,shadow=22).verticalScroll(rememberScrollState()).padding(8.dp)){
-        m.options.forEachIndexed{i,(id,name)->
-            Row(Modifier.arrive(minOf(i,7)*22,y=10).fillMaxWidth().height(58.dp).then(if(id==m.picked)Modifier.background(Wash,RoundedCornerShape(26.dp)) else Modifier)
-                .tap(26){d.menu=null;m.pick(id)}.padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){Label(name,17,if(id==m.picked)Blue else Ink,id==m.picked)}
+    Column(Modifier.offset(x,y).size(w,h).lift(44).plate(34,shadow=22).verticalScroll(rememberScrollState()).padding(8.dp)){
+        m.options.forEach{(id,name)->
+            val picked=id==m.picked
+            FocusBox(optShape,Modifier.fillMaxWidth().height(58.dp),if(picked)Modifier.background(Wash,optShape) else Modifier,onClick={d.menu=null;m.pick(id)},contentAlignment=Alignment.CenterStart){
+                Label(name,17,if(picked)Blue else Ink,picked,Modifier.padding(horizontal=18.dp))
+            }
         }
     }
 }

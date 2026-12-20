@@ -64,6 +64,37 @@ export class Store{
     this.tasks=new Map();this.policy=new Policy(this);this.version=0;this.waiters=new Map()
     this.engines=Object.fromEntries(tools.map(k=>[k,{}]))
     this.workspaces=new Set()
+    this.clientManaged=false;this.clientActive=true;this.clientSeenAt=0;this.clientTimeout=5000
+  }
+  watchClient(timeout=5000){
+    clearInterval(this.clientTimer)
+    this.clientManaged=true;this.clientActive=false;this.clientSeenAt=0;this.clientTimeout=timeout
+    this.clientTimer=setInterval(()=>this.isClientActive(),Math.min(1000,Math.max(20,Math.floor(timeout/3)))).unref()
+  }
+  isClientActive(){
+    if(!this.clientManaged)return true
+    if(this.clientActive&&Date.now()-this.clientSeenAt>this.clientTimeout)this.detach('头显连接超时')
+    return this.clientActive
+  }
+  heartbeat(){
+    const was=this.clientActive
+    this.clientSeenAt=Date.now();this.clientActive=true
+    if(this.clientManaged&&!was)console.log('头显已连接，接管会话控制')
+  }
+  detach(why='头显已退出'){
+    const had=this.clientActive||this.policy.pending.size>0||this.waiters.size>0
+    this.clientActive=false;this.clientSeenAt=0
+    this.policy.release(undefined,'passthrough')
+    for(const finish of this.waiters.values())finish('')
+    for(const t of this.tasks.values()){
+      delete t.stopping
+      if(t.queue.length)t.queue=[]
+      if(t.owned&&!t.turn){t.owned=false;t.live=false}
+    }
+    if(had){
+      this.touch()
+      if(this.clientManaged)console.log(why+'，已释放所有挂起会话并将控制权交回电脑')
+    }
   }
   touch(){this.version++}
   save(){
@@ -152,9 +183,10 @@ export class Store{
     })
   }
   wake(t,text){this.waiters.get(t.id)?.(text)}
-  close(){this.policy.release(undefined,'ask');for(const finish of this.waiters.values())finish()}
+  close(){clearInterval(this.clientTimer);this.policy.release(undefined,'ask');for(const finish of this.waiters.values())finish()}
   async action(a){
     const {type,id,key,tool,policy}=a,d=this.data
+    if(type==='leave'){this.detach('头显应用已退出');return {}}
     const text=typeof a.text==='string'?a.text.trim():''
     let project=title(a.project).trim()
     if(['set_policy','reset_all_ask','reset_all_follow'].includes(type)){
@@ -227,8 +259,11 @@ export class Store{
     }
     return {online:true,now:Date.now(),projects:d.projects,bindings:d.bindings,workspaces:[...this.workspaces],engines,global:d.global,defaults:d.defaults,summarize:d.summarize,summaryReady:!!this.summaryReady,
       tasks:[...this.tasks.values()].filter(t=>t.prompt||t.state==='run'||t.at>Date.now()-172800000).map(t=>{
+        let msgAt=0
+        for(const row of t.messages)if(row.at>msgAt)msgAt=row.at
+        const lastAt=t.prompt||t.state==='run'?Math.max(msgAt,t.at||0):(msgAt||t.at||0)
         const {raw,proc,changes,log,askedAt,ranAt,...rest}=t
-        return {...rest,policy:this.policy.get(t),summary:d.summarize&&d.summaries[t.id]?.event===t.eventId?d.summaries[t.id].text:undefined}
-      })}
+        return {...rest,lastAt,policy:this.policy.get(t),summary:d.summarize&&d.summaries[t.id]?.event===t.eventId?d.summaries[t.id].text:undefined}
+      }).sort((a,b)=>b.lastAt-a.lastAt)}
   }
 }

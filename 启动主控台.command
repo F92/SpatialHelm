@@ -13,8 +13,8 @@ if ! test -s .private/server.json; then
   exit 1
 fi
 if lsof -nP -iTCP:8796 -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "端口 8796 已在使用，请检查 Agent 主控台是否已经启动。"
+  echo "端口 8796 已在使用，请检查 SpatialHelm 服务是否已经启动。"
   exit 0
 fi
-echo "Agent 主控台 · 保持此窗口打开。按 Control-C 停止服务并释放等待中的审批。"
+echo "SpatialHelm · 保持此窗口打开。按 Control-C 停止服务并释放等待中的审批。"
 exec node bridge/server.mjs

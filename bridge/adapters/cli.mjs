@@ -43,9 +43,10 @@ export function run(s,tool,cwd,text,p,existing,exe=locate(tool)){
     proc.on('close',code=>{
       if(!t)return reject(Error('没有收到会话标识，请检查桌面登录和命令行配置'))
       delete t.proc;t.live=false;s.policy.release(t)
+      if(!s.isClientActive())t.queue=[]
       if(t.stopping||t.state==='halt')s.state(t,'halt','halt')
       else if(code&&!failed)s.fail(t,'命令退出，请在电脑检查账号、权限和会话占用')
-      else if(!failed&&t.queue.length)Promise.resolve().then(()=>s.resume(t,s.take(t))).catch(e=>s.fail(t,e))
+      else if(!failed&&t.queue.length&&s.isClientActive())Promise.resolve().then(()=>s.resume(t,s.take(t))).catch(e=>s.fail(t,e))
       else if(!failed)s.state(t,'review')
     })
   })

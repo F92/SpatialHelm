@@ -91,9 +91,10 @@ export function codex(s,cwd,factory=connect){
       }
     }else if(method==='turn/completed'){
       s.policy.release(t);delete t.turn;t.partial=''
+      if(!s.isClientActive()){t.queue=[];t.owned=false;t.live=false}
       if(t.stopping||p.turn.status==='interrupted')s.state(t,'halt','halt')
       else if(p.turn.status!=='completed')s.fail(t,p.turn.error?.message)
-      else if(t.queue.length)await begin(t,s.take(t)).catch(()=>{})
+      else if(t.queue.length&&s.isClientActive())await begin(t,s.take(t)).catch(()=>{})
       else s.state(t,'review')
     }else return
     s.touch()

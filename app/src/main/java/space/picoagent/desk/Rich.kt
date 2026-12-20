@@ -49,10 +49,12 @@ import androidx.compose.ui.text.style.TextAlign
 }
 @Composable fun DiffFile(f:JSONObject,first:Boolean){
     var open by remember(f.text("name")){mutableStateOf(first)}
-    Row(Modifier.fillMaxWidth().height(52.dp).tap(16){open=!open}.padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-        Glyph(Icon.right,18,Muted,mod=Modifier.rotate(if(open)90f else 0f))
-        Label(f.text("name"),16,Ink,true,Modifier.weight(1f))
-        Label("+"+f.optInt("added")+" −"+f.optInt("removed"),15,Muted)
+    FocusBox(RoundedCornerShape(16.dp),Modifier.fillMaxWidth().height(52.dp),onClick={open=!open},contentAlignment=Alignment.CenterStart){
+        Row(Modifier.fillMaxWidth().padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            Glyph(Icon.right,18,Muted,mod=Modifier.rotate(if(open)90f else 0f))
+            Label(f.text("name"),16,Ink,true,Modifier.weight(1f))
+            Label("+"+f.optInt("added")+" −"+f.optInt("removed"),15,Muted)
+        }
     }
     if(open)Code(f.optJSONArray("lines").strings().joinToString("\n"))
 }
@@ -150,9 +152,12 @@ private val cache=object:android.util.LruCache<String,android.graphics.Bitmap>(4
 @Composable fun Preview(img:JSONObject,open:()->Unit){
     val id=img.text("id")
     val thumb=remember(id){runCatching{val b=Base64.decode(img.text("thumb"),0);BitmapFactory.decodeByteArray(b,0,b.size).asImageBitmap()}.getOrNull()}
-    Row(Modifier.background(Wash,RoundedCornerShape(20.dp)).tap(20,open).padding(start=8.dp,top=8.dp,bottom=8.dp,end=22.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)){
-        thumb?.let{Image(it,null,Modifier.size(124.dp,70.dp).clip(RoundedCornerShape(13.dp)),contentScale=ContentScale.Crop)}
-        Column{Label(img.text("name"),16,Ink,true);Label(if(cache.get(id)==null)img.text("sizeLabel")+"，点开加载" else "已加载",14,Muted)}
+    val shape=RoundedCornerShape(20.dp)
+    FocusBox(shape,surface=Modifier.background(Wash,shape),onClick=open,contentAlignment=Alignment.CenterStart){
+        Row(Modifier.padding(start=8.dp,top=8.dp,bottom=8.dp,end=22.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)){
+            thumb?.let{Image(it,null,Modifier.size(124.dp,70.dp).clip(RoundedCornerShape(13.dp)),contentScale=ContentScale.Crop)}
+            Column{Label(img.text("name"),16,Ink,true);Label(if(cache.get(id)==null)img.text("sizeLabel")+"，点开加载" else "已加载",14,Muted)}
+        }
     }
 }
 @Composable fun Viewer(d:Desk,h:Link,id:String,name:String){

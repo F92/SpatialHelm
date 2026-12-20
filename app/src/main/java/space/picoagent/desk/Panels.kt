@@ -1,8 +1,5 @@
 package space.picoagent.desk
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -34,28 +31,25 @@ fun plain(text:String)=text.lines().map{it.trim().trimStart('#','>','-','*',' ')
     val key=d.pages.first().key
     DisposableEffect(key){d.core.opened(key,tag);onDispose{d.core.closed(tag)}}
     SystemBack(d.nested){d.back()}
-    // 已经开着时又点了一次：闪一下，好让你找到它
-    val glow=remember{androidx.compose.animation.core.Animatable(0f)}
+    // 已经开着时又点了一次：闪一下边框，不跑连续补间动画
+    var lit by remember{mutableStateOf(false)}
     val ping=d.core.ping
-    LaunchedEffect(ping){if(ping.first==key&&ping.second>0)repeat(2){glow.animateTo(1f,androidx.compose.animation.core.tween(160));glow.animateTo(0f,androidx.compose.animation.core.tween(420))}}
+    LaunchedEffect(ping){if(ping.first==key&&ping.second>0){lit=true;delay(320);lit=false}}
     val keep=rememberSaveableStateHolder()
     val stage=remember{Stage()}
-    LaunchedEffect(d.leaving){if(d.leaving){stage.leave();d.nav?.closeWindowContainer()} else stage.enter()}
-    // 进下一页往左推，退回来往右推
-    val deep=d.pages.size
-    val was=remember{intArrayOf(deep)}
-    val way=if(deep>=was[0])1 else -1
-    SideEffect{was[0]=deep}
+    LaunchedEffect(d.leaving){if(d.leaving)d.nav?.closeWindowContainer()}
     CompositionLocalProvider(LocalStage provides stage){Box3D(mod){
-        Box(Modifier.fillMaxSize().drawBehind{if(glow.value>0f)drawRoundRect(Blue.copy(alpha=glow.value),cornerRadius=androidx.compose.ui.geometry.CornerRadius(54.dp.toPx()),style=androidx.compose.ui.graphics.drawscope.Stroke(6.dp.toPx()))}.padding(10.dp)){
-            AnimatedContent(page,Modifier.fillMaxSize(),contentKey={it.key},transitionSpec={turn(way)},label="page"){p->Box(Modifier.fillMaxSize().still(p.key!=d.page?.key)){keep.SaveableStateProvider(p.key){
-                when(p.kind){
-                    "detail"->p.host?.tasks?.find{it.id==p.id}.let{t->if(t!=null)Detail(d,t) else Lost(d)}
-                    "image"->Viewer(d,p.host!!,p.id,p.project)
-                    "new"->Editor(d,p)
-                    else->Settings(d)
-                }
-            }}}
+        Box(Modifier.fillMaxSize().drawBehind{if(lit)drawRoundRect(Blue,cornerRadius=androidx.compose.ui.geometry.CornerRadius(54.dp.toPx()),style=androidx.compose.ui.graphics.drawscope.Stroke(6.dp.toPx()))}.padding(10.dp)){
+            key(page.key){
+                Box(Modifier.fillMaxSize()){keep.SaveableStateProvider(page.key){
+                    when(page.kind){
+                        "detail"->page.host?.tasks?.find{it.id==page.id}.let{t->if(t!=null)Detail(d,t) else Lost(d)}
+                        "image"->Viewer(d,page.host!!,page.id,page.project)
+                        "new"->Editor(d,page)
+                        else->Settings(d)
+                    }
+                }}
+            }
         }
         Come(d.menu){x,p->MenuView(d,x,p)}
         Toast(d,Modifier.align(Alignment.TopCenter).padding(top=178.dp))
@@ -63,13 +57,11 @@ fun plain(text:String)=text.lines().map{it.trim().trimStart('#','>','-','*',' ')
 }
 // 标题条：左边的半圆是状态，右边是关闭
 @Composable fun Head(d:Desk,title:String,sub:String,cap:Color=Blue,mark:Color=White,icon:(@Composable ()->Unit)?=null,tail:@Composable RowScope.()->Unit={}){
-    val stage=LocalStage.current
-    val fill by animateColorAsState(cap,tween(260),label="cap")
-    Row(Modifier.fillMaxWidth().height(88.dp).lift(20),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-        Box(Modifier.width(78.dp).fillMaxHeight().piece(stage,0,x=-30).plate(CapLeft,fill,12).then(if(d.pages.size>1)Modifier.tap(CapLeft){d.back()} else Modifier),contentAlignment=Alignment.Center){
-            if(d.pages.size>1)Glyph(Icon.back,30,mark,2.2f) else icon?.invoke()?:Mark(54,White,Sky){stage.of(2)}
+    Row(Modifier.fillMaxWidth().height(88.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+        FocusBox(CapLeft,Modifier.width(78.dp).fillMaxHeight(),Modifier.plate(CapLeft,cap,12),onDark=cap==Blue,enabled=d.pages.size>1,onClick=if(d.pages.size>1)({d.back()}) else null){
+            if(d.pages.size>1)Glyph(Icon.back,30,mark,2.2f) else icon?.invoke()?:Mark(54,White,Sky)
         }
-        Row(Modifier.weight(1f).fillMaxHeight().piece(stage,0,x=64).plate(CapRight,shadow=12).padding(start=22.dp,end=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        Row(Modifier.weight(1f).fillMaxHeight().plate(CapRight,shadow=12).padding(start=22.dp,end=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
             Column(Modifier.weight(1f)){Label(title,20,Ink,true);if(sub!="")Label(sub,15,Muted)}
             tail()
             Round(Icon.close){d.leaving=true}
@@ -85,30 +77,28 @@ fun plain(text:String)=text.lines().map{it.trim().trimStart('#','>','-','*',' ')
     val h=t.link
     var tab by rememberSaveable{mutableStateOf("对话")}
     LaunchedEffect(t.eventId){d.core.read(t.eventId)}
-    val stage=LocalStage.current
-    val foot by animateColorAsState(if(t.waiting)Warm else Paper,tween(260),label="foot")
+    val foot=if(t.waiting)Warm else Paper
     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)){
         Head(d,t.name,listOf(h.name,t.engine,t.project).filter{it!=LOOSE}.joinToString(" · "),tint(t),on(t),{Face(t)}){
             Select(d,t.access,policies.toList(),t.policy,Modifier.widthIn(max=220.dp)){d.policy(t,it)}
         }
-        Column(Modifier.weight(1f).fillMaxWidth().piece(stage,1,y=34).plate(40).padding(start=16.dp,end=16.dp,top=8.dp)){
+        Column(Modifier.weight(1f).fillMaxWidth().plate(40).padding(start=16.dp,end=16.dp,top=8.dp)){
             val tabs=listOfNotNull("对话" to "",("步骤" to "${t.done}/${t.steps.size}").takeIf{t.steps.isNotEmpty()},
                 ("改动" to "${t.files.size}").takeIf{t.files.isNotEmpty()},("子任务" to "${t.subs.size}").takeIf{t.subs.isNotEmpty()})
             val now=tab.takeIf{x->tabs.any{it.first==x}}?:"对话"
             val pill=pill(now)
             if(tabs.size>1)Row(Modifier.padding(bottom=4.dp).slides(pill,Wash),horizontalArrangement=Arrangement.spacedBy(4.dp)){tabs.forEach{(n,c)->Tab(n,c,n==now,Modifier.spot(pill,n)){tab=n}}}
             val full=Modifier.fillMaxSize()
-            fun at(n:String)=tabs.indexOfFirst{it.first==n}
-            AnimatedContent(now,full,transitionSpec={turn(if(at(targetState)>at(initialState))1 else -1)},label="tab"){now->when(now){
+            when(now){
                 "步骤"->LazyColumn(full,contentPadding=PaddingValues(12.dp,8.dp)){itemsIndexed(t.steps){i,x->Step(x,when{i<t.done->1;i==t.done&&t.state=="run"->0;else->-1},i)}}
                 "改动"->LazyColumn(full,contentPadding=PaddingValues(6.dp,10.dp)){itemsIndexed(t.files){i,f->DiffFile(f,i==0)}}
                 "子任务"->LazyColumn(full,contentPadding=PaddingValues(12.dp,8.dp)){itemsIndexed(t.subs){i,x->Step(x,if(t.state=="run")0 else 1,i)}}
                 else->Chat(d,t)
-            }}
+            }
         }
         // 要你做的事和回复放在同一块，离手最近
-        Column(Modifier.fillMaxWidth().lift(26).piece(stage,2,y=50).plate(40,foot,16).clip(RoundedCornerShape(40.dp)).padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            AnimatedContent(t,contentKey={it.phase},transitionSpec={roll(1,4)},label="status"){x->Column(Modifier.still(x.phase!=t.phase),verticalArrangement=Arrangement.spacedBy(12.dp)){Status(d,x)}}
+        Column(Modifier.fillMaxWidth().plate(40,foot,16).clip(RoundedCornerShape(40.dp)).padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Status(d,t)
             Reply(d,t)
         }
     }
@@ -142,7 +132,7 @@ fun clock(at:Long)=if(at<=0)"" else Date(at).let{d->SimpleDateFormat(if(System.c
 @Composable fun Chat(d:Desk,t:Task){
     val h=t.link
     val talk=t.messages
-    val turns=remember(talk){turns(talk)}
+    val turns=remember(t.id,talk.size,talk.lastOrNull()?.text("text")){turns(talk)}
     val images=t.raw.optJSONArray("images").objects()
     val queued=t.raw.optJSONArray("queue").objects()
     val inbox=t.raw.optJSONArray("inbox").objects()
@@ -161,11 +151,11 @@ fun clock(at:Long)=if(at<=0)"" else Date(at).let{d->SimpleDateFormat(if(System.c
     LaunchedEffect(mark){if(landed!=mark){
         val fresh=landed=="";landed=mark
         if(fresh&&t.state!="run"&&plan==""&&queued.isEmpty())scroll.scrollToItem((turns.size-1).coerceAtLeast(0)) else if(fresh)scroll.scrollToItem(end)
-        else if(follow){ours[0]=System.currentTimeMillis();try{scroll.animateScrollToItem(end)}finally{ours[0]=System.currentTimeMillis()}}
+        else if(follow){ours[0]=System.currentTimeMillis();try{scroll.scrollToItem(end)}finally{ours[0]=System.currentTimeMillis()}}
     }}
-    LazyColumn(Modifier.fillMaxSize().fade(14),state=scroll,contentPadding=PaddingValues(top=14.dp,bottom=18.dp),verticalArrangement=Arrangement.spacedBy(18.dp)){
+    LazyColumn(Modifier.fillMaxSize(),state=scroll,contentPadding=PaddingValues(top=14.dp,bottom=18.dp),verticalArrangement=Arrangement.spacedBy(18.dp)){
         if(end==0)item{Label(if(partial=="")"还没有对话内容" else "",16,Muted,mod=Modifier.padding(20.dp))}
-        itemsIndexed(turns,key={_,r->r.key}){i,r->Box(Modifier.animateItem(tween(240),Move.soft(),tween(140))){TurnCard(t,r,turns.size-1-i,tones[(d.tones[t.id+r.key]?:0)%tones.size],if(i==turns.size-1)partial else "")}}
+        itemsIndexed(turns,key={_,r->r.key}){i,r->TurnCard(t,r,turns.size-1-i,tones[(d.tones[t.id+r.key]?:0)%tones.size],if(i==turns.size-1)partial else "")}
         if(turns.isEmpty()&&partial!="")item{RichText(partial)}
         items(images){img->Preview(img){d.go(Page("image",h,img.text("id"),img.text("name")))}}
         if(plan!="")item{
@@ -219,20 +209,26 @@ fun clock(at:Long)=if(at<=0)"" else Date(at).let{d->SimpleDateFormat(if(System.c
 @Composable fun Said(text:String,tone:Tone){
     val long=text.length>220||text.lines().size>6
     var open by rememberSaveable(text){mutableStateOf(false)}
-    Column(Modifier.animateContentSize(Move.soft())){
-    if(long&&!open)Label(text.lines().map{it.trim().trimStart('#',' ').replace("**","")}.filter{it!=""}.joinToString("\n"),16,Ink,mod=Modifier.padding(top=6.dp),lines=4)
-    else if(long)Box(Modifier.padding(top=5.dp)){RichText(text,accent=tone.ink)}
-    else Paragraph(text.replace('\n',' '),17,Ink,true,Modifier.padding(top=5.dp))
-    if(long)Label(if(open)"收起" else "展开全文",14,tone.ink,true,Modifier.padding(top=4.dp).tap(10){open=!open}.padding(vertical=6.dp))
+    Column{
+        if(long&&!open)Label(text.lines().map{it.trim().trimStart('#',' ').replace("**","")}.filter{it!=""}.joinToString("\n"),16,Ink,mod=Modifier.padding(top=6.dp),lines=4)
+        else if(long)Box(Modifier.padding(top=5.dp)){RichText(text,accent=tone.ink)}
+        else Paragraph(text.replace('\n',' '),17,Ink,true,Modifier.padding(top=5.dp))
+        if(long)FocusBox(RoundedCornerShape(12.dp),Modifier.padding(top=4.dp),onClick={open=!open}){
+            Label(if(open)"收起" else "展开全文",14,tone.ink,true,Modifier.padding(horizontal=10.dp,vertical=6.dp))
+        }
     }
 }
 @Composable fun Notes(list:List<String>){
     var open by rememberSaveable(list[0]){mutableStateOf(false)}
     Column(Modifier.padding(bottom=14.dp)){
-        if(list.size>1)Row(Modifier.tap(12){open=!open}.padding(end=10.dp,top=6.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            Glyph(Icon.right,14,Muted,mod=Modifier.rotate(animateFloatAsState(if(open)90f else 0f,Move.soft(),label="open").value));Label("过程中说了 ${list.size} 句",15,Muted)
+        if(list.size>1)FocusBox(RoundedCornerShape(12.dp),onClick={open=!open},contentAlignment=Alignment.CenterStart){
+            Row(Modifier.padding(horizontal=8.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                Glyph(Icon.right,14,Muted,mod=if(open)Modifier.rotate(90f) else Modifier);Label("过程中说了 ${list.size} 句",15,Muted)
+            }
         }
-        AnimatedVisibility(open||list.size==1,enter=expandVertically(Move.soft())+fadeIn(tween(200)),exit=shrinkVertically(Move.soft())+fadeOut(tween(120))){Column{list.forEach{Paragraph(it,15,Muted,mod=Modifier.padding(start=if(list.size>1)20.dp else 0.dp,top=4.dp))}}}
+        if(open||list.size==1){
+            Column{list.forEach{Paragraph(it,15,Muted,mod=Modifier.padding(start=if(list.size>1)20.dp else 0.dp,top=4.dp))}}
+        }
     }
 }
 @Composable fun Waiting(text:String,note:String,acts:(@Composable RowScope.()->Unit)?=null)=Column(Modifier.fillMaxWidth().background(White,RoundedCornerShape(24.dp))
@@ -291,7 +287,7 @@ fun asking(d:Desk,t:Task)=d.drafts[t.eventId+"#"]?.toIntOrNull()?:0
 @Composable fun Ask(d:Desk,t:Task){
     val n=t.prompt?.optJSONArray("questions").objects().size
     val now=asking(d,t).coerceIn(0,(n-1).coerceAtLeast(0))
-    AnimatedContent(now,transitionSpec={turn(if(targetState>initialState)1 else -1)},label="question"){i->Column(Modifier.still(i!=now),verticalArrangement=Arrangement.spacedBy(12.dp)){Question(d,t,i)}}
+    Column(verticalArrangement=Arrangement.spacedBy(12.dp)){Question(d,t,now)}
 }
 @Composable private fun Question(d:Desk,t:Task,i:Int){
     val qs=t.prompt?.optJSONArray("questions").objects()
@@ -306,14 +302,16 @@ fun asking(d:Desk,t:Task)=d.drafts[t.eventId+"#"]?.toIntOrNull()?:0
                 val label=o.text("label")
                 val on=label in picked
                 val hand=touch()
-                val fill by animateColorAsState(if(on)Blue else White,tween(180),label="pick")
-                val ink by animateColorAsState(if(on)White else Ink,tween(180),label="ink")
-                Column(Modifier.push(hand,.97f).fillMaxWidth().heightIn(min=60.dp).background(fill,RoundedCornerShape(26.dp))
-                    .then(if(free)Modifier.tap(26,hand){
-                        if(multi)answer(d,t,i,(if(on)picked-label else picked+label).joinToString("、"),false) else answer(d,t,i,label,true)
-                    } else Modifier).padding(22.dp,9.dp),verticalArrangement=Arrangement.Center){
-                    Label(label,18,ink,true,lines=4)
-                    if(o.text("description")!="")Label(o.text("description"),15,if(on)Sky else Muted,lines=6)
+                val fill=if(on)Blue else White
+                val ink=if(on)White else Ink
+                val optShape=RoundedCornerShape(26.dp)
+                FocusBox(optShape,Modifier.fillMaxWidth().heightIn(min=60.dp),Modifier.background(fill,optShape),onDark=on,enabled=free,hand=hand,contentAlignment=Alignment.CenterStart,onClick={
+                    if(multi)answer(d,t,i,(if(on)picked-label else picked+label).joinToString("、"),false) else answer(d,t,i,label,true)
+                }){
+                    Column(Modifier.fillMaxWidth().padding(22.dp,9.dp),verticalArrangement=Arrangement.Center){
+                        Label(label,18,ink,true,lines=4)
+                        if(o.text("description")!="")Label(o.text("description"),15,if(on)Sky else Muted,lines=6)
+                    }
                 }
             }
         }
@@ -336,16 +334,16 @@ fun asking(d:Desk,t:Task)=d.drafts[t.eventId+"#"]?.toIntOrNull()?:0
         Field(draft,hint,Modifier.weight(1f).height(if(draft.length>34)92.dp else 56.dp)){d.drafts[t.id]=it}
         val on=draft.isNotBlank()&&!d.busy&&!t.stopping&&!locked
         val hand=touch()
-        val fill by animateColorAsState(if(on)Blue else Blue.copy(alpha=.25f),tween(180),label="send")
-        Box(Modifier.push(hand,.86f).size(58.dp).background(fill,CircleShape).then(if(on)Modifier.tap(29,hand){
+        val fill=if(on)Blue else Blue.copy(alpha=.25f)
+        FocusBox(CircleShape,Modifier.size(58.dp),Modifier.background(fill,CircleShape),onDark=true,enabled=on,hand=hand,onClick={
             if(t.prompt!=null&&t.need=="ask"){answer(d,t,asking(d,t),draft.trim(),true);d.drafts[t.id]=""}
             else d.act(if(t.prompt!=null)"decline" else "send",t,t.link,{d.drafts[t.id]=""},"text" to draft.trim(),"mode" to "step")
-        } else Modifier),contentAlignment=Alignment.Center){Glyph(Icon.send,24,White,2.2f)}
+        }){Glyph(Icon.send,24,White,2.2f)}
     }
 }
 
 @Composable fun Rename(d:Desk,p:String,at:()->Float={1f})=Box(Modifier.fillMaxSize().still(d.naming!=p).clickable(remember{androidx.compose.foundation.interaction.MutableInteractionSource()},null){d.naming=null},contentAlignment=Alignment.Center){
-    Column(Modifier.width(480.dp).lift(48).graphicsLayer{val v=at();alpha=v.coerceIn(0f,1f);scaleX=.9f+.1f*v;scaleY=scaleX;translationY=(1-v)*26.dp.toPx();compositingStrategy=CompositingStrategy.ModulateAlpha}.plate(40,shadow=26).clickable(remember{androidx.compose.foundation.interaction.MutableInteractionSource()},null){}.padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+    Column(Modifier.width(480.dp).lift(48).plate(40,shadow=26).clickable(remember{androidx.compose.foundation.interaction.MutableInteractionSource()},null){}.padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
         Label("改项目名",20,Ink,true)
         Field(d.drafts["name"].orEmpty(),"项目名",Modifier.height(64.dp).sheet(26),19){d.drafts["name"]=it.replace("\n","")}
         Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
@@ -373,11 +371,11 @@ fun asking(d:Desk,t:Task)=d.drafts[t.eventId+"#"]?.toIntOrNull()?:0
     val text=d.drafts["new"].orEmpty()
     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)){
         Head(d,"新会话","在 "+h.name+" 上开始",icon={Glyph(Icon.plus,34,White,2.2f)})
-        Column(Modifier.weight(1f).fillMaxWidth().piece(LocalStage.current,1,y=34).plate(40).padding(18.dp)){
+        Column(Modifier.weight(1f).fillMaxWidth().plate(40).padding(18.dp)){
             Label("要它做什么？",18,Ink,true,Modifier.padding(start=12.dp,top=4.dp,bottom=4.dp))
             Field(text,"说出来，或者输入",Modifier.weight(1f),21){d.drafts["new"]=it}
         }
-        Column(Modifier.fillMaxWidth().lift(26).piece(LocalStage.current,2,y=50).plate(40,shadow=16).animateContentSize(Move.soft()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+        Column(Modifier.fillMaxWidth().plate(40,shadow=16).padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
             val full=Modifier.fillMaxWidth()
             @Composable fun Pair(a:@Composable ()->Unit,b:@Composable ()->Unit)=Row(horizontalArrangement=Arrangement.spacedBy(14.dp)){Box(Modifier.weight(1f)){a()};Box(Modifier.weight(1f)){b()}}
             Pair({Choice("设备"){Select(d,h.name,d.hosts.map{it.name to it.name},name,full,wide=true){name=it;project="";cwd=""}}},
@@ -414,13 +412,16 @@ fun asking(d:Desk,t:Task)=d.drafts[t.eventId+"#"]?.toIntOrNull()?:0
     fun save(k:String,v:Boolean)=d.prefs.edit().putBoolean(k,v).apply()
     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)){
         Head(d,"设置",h.name+"，"+if(h.online)"已连接" else h.status,icon={Glyph(Icon.settings,32,White,1.8f)}){if(d.hosts.size>1)Select(d,name,d.hosts.map{it.name to it.name},name){name=it}}
-        Column(Modifier.weight(1f).fillMaxWidth().piece(LocalStage.current,1,y=34).plate(40).padding(8.dp).fade(18).verticalScroll(rememberScrollState()).padding(26.dp,14.dp)){
+        Column(Modifier.weight(1f).fillMaxWidth().plate(40).padding(8.dp).verticalScroll(rememberScrollState()).padding(26.dp,14.dp)){
             val usage=@Composable{
                 Group("配色",true)
                 Row(Modifier.padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){skins.forEach{k->
                     val on=skin.id==k.id
-                    Row(Modifier.weight(1f).height(72.dp).background(if(on)Wash else Clear,RoundedCornerShape(28.dp)).border(if(on)2.dp else 1.dp,if(on)Blue else Edge,RoundedCornerShape(28.dp)).tap(28){skin=k;d.prefs.edit().putString("skin",k.id).apply()}.padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                        Mark(40,k.main,k.soft);Label(k.name,17,Ink,on)
+                    val skinShape=RoundedCornerShape(28.dp)
+                    FocusBox(skinShape,Modifier.weight(1f).height(72.dp),Modifier.background(if(on)Wash else Clear,skinShape).border(if(on)2.dp else 1.dp,if(on)Blue else Edge,skinShape),contentAlignment=Alignment.CenterStart,onClick={skin=k;d.prefs.edit().putString("skin",k.id).apply()}){
+                        Row(Modifier.padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            Mark(40,k.main,k.soft);Label(k.name,17,Ink,on)
+                        }
                     }
                 }}
                 Group("工具与额度")
@@ -445,7 +446,7 @@ fun asking(d:Desk,t:Task)=d.drafts[t.eventId+"#"]?.toIntOrNull()?:0
                                 val pct=q.optInt(key)
                                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                                     Label(span,14,mod=Modifier.width(52.dp))
-                                    Box(Modifier.weight(1f).height(12.dp).clip(CircleShape).background(Wash)){Box(Modifier.fillMaxWidth(grow(pct/100f)).fillMaxHeight().background(left(pct),CircleShape))}
+                                    Box(Modifier.weight(1f).height(12.dp).clip(CircleShape).background(Wash)){Box(Modifier.fillMaxWidth((pct/100f).coerceIn(0f,1f)).fillMaxHeight().background(left(pct),CircleShape))}
                                     Label("$pct%",14,Ink,true,Modifier.width(42.dp))
                                     Label(if(q.optLong(back)>0)SimpleDateFormat("M月d日 HH:mm",java.util.Locale.CHINA).format(Date(q.optLong(back)*1000))+" 恢复" else "",14,Muted,mod=Modifier.width(138.dp))
                                 }
@@ -459,8 +460,6 @@ fun asking(d:Desk,t:Task)=d.drafts[t.eventId+"#"]?.toIntOrNull()?:0
                 Line("任务结束时通知我"){Toggle(d.reviews){d.reviews=!d.reviews;save("reviews",d.reviews)}}
                 Line("等我处理时通知我"){Toggle(d.alerts){d.alerts=!d.alerts;save("alerts",d.alerts)}}
                 Line("通知时响一声"){Toggle(d.audio){d.audio=!d.audio;save("audio",d.audio)}}
-                Group("状态栏")
-                Line("主界面开在状态栏的"){Select(d,if(d.core.below)"下面" else "上面",listOf("up" to "上面","down" to "下面"),if(d.core.below)"down" else "up",Modifier.width(200.dp),wide=true){d.core.below=it=="down";save("below",d.core.below)}}
                 Group("什么时候要你批准")
                 Line("默认"){Select(d,policies[global].orEmpty(),policies.toList(),global,Modifier.width(200.dp),wide=true){d.act("set_policy",null,h,{},"policy" to it)}}
                 engines.forEach{(k,n)->Line(n){
@@ -487,11 +486,5 @@ fun asking(d:Desk,t:Task)=d.drafts[t.eventId+"#"]?.toIntOrNull()?:0
             usage();rules()
         }
     }
-}
-// 用量条从零长到位
-@Composable private fun grow(to:Float):Float{
-    val p=remember{androidx.compose.animation.core.Animatable(0f)}
-    LaunchedEffect(to){p.animateTo(to.coerceIn(0f,1f),androidx.compose.animation.core.spring(.9f,120f))}
-    return p.value.coerceIn(0f,1f)
 }
 fun left(pct:Int)=if(pct>85)Coral else if(pct>70)skin.tones[2].ink else Blue

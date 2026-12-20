@@ -10,6 +10,7 @@ export function questions(items){
     options:(q.options||[]).map(o=>({label:clip(o.label||o,240),description:clip(o.description,800)}))}))
 }
 function decision(ag,event,r,updatedInput){
+  if(r.decision==='passthrough')return {}
   const reason=r.text||(r.policy==='read-only'?ro:r.decision==='ask'?timeout:deny)
   const d=r.decision==='allow'?'allow':r.decision==='ask'?'ask':'deny'
   if(ag)return d==='allow'?{decision:'allow'}:{decision:d==='ask'?'force_ask':d,reason}
@@ -37,6 +38,7 @@ export function handler(s,scanner,ms=42000){
       t.lastPluginState=e.status
       if(e.status==='running'&&!t.stopping&&t.state!=='run'&&!t.prompt)s.state(t,'run')
       if(t.applied!==e.applied){t.applied=e.applied;s.touch()}
+      if(!s.isClientActive())return {policy:e.applied&&e.applied!=='ask'?'ask':undefined,stop:false}
       const policy=s.policy.get(t)
       // 跟随电脑时不下发权限；只有头显之前改过，才退回逐条询问
       const want=policy==='follow'?(e.applied&&e.applied!=='ask'?'ask':undefined):t.requestPolicy||((policy!=='ask'||s.data.sessions[t.id])?policy:undefined)
@@ -53,7 +55,7 @@ export function handler(s,scanner,ms=42000){
     if(event==='StopFailure'){
       s.fail(t,e.error_details||e.last_assistant_message||e.error);return {}
     }
-    if(t.stopping){
+    if(t.stopping&&s.isClientActive()){
       if(!ag||['PreInvocation','PostInvocation','Stop'].includes(event)){
         s.state(t,'halt','halt')
         if(ag)return event==='Stop'?{}:{injectSteps:[{errorMessage:{userMessage:'已从 PICO 主控台请求停止'}}],terminationBehavior:'terminate'}
@@ -69,9 +71,9 @@ export function handler(s,scanner,ms=42000){
       if(t.state!=='halt'){
         s.state(t,'review')
         if(!s.dry&&t.edited)capture(s,t)
-        if(e.continuationActive||e.stop_hook_active)return {}
+        if(!s.isClientActive()||e.continuationActive||e.stop_hook_active)return {}
         const msg=s.take(t)||await s.sleep(t,ag&&t.proc?Math.min(ms,4000):ms,signal)
-        if(t.stopping){s.state(t,'halt','halt');return ag?{}:{continue:false}}
+        if(t.stopping&&s.isClientActive()){s.state(t,'halt','halt');return ag?{}:{continue:false}}
         if(msg){append(t,'me',msg);t.askedAt=Date.now();s.state(t,'run');return ag?{decision:'continue',reason:msg}:{rewake:msg}}
       }
       return {}
@@ -87,6 +89,7 @@ export function handler(s,scanner,ms=42000){
     if(['PreInvocation','PostInvocation'].includes(event)){
       remember()
       if(event==='PreInvocation'&&e.lastUserInput)append(t,'me',e.lastUserInput)
+      if(!s.isClientActive())return {}
       const msg=s.take(t,'step')
       if(msg)append(t,'me',msg)
       return msg?{injectSteps:[{userMessage:msg}],terminationBehavior:''}:{}
@@ -99,11 +102,13 @@ export function handler(s,scanner,ms=42000){
       remember();trace(t,name,input)
       if(!s.dry&&!readonly(name)){t.edited=true;capture(s,t)}
       s.media?.(t,input)
+      if(!s.isClientActive())return {}
       const msg=!ag&&s.take(t,'step')
       if(msg){append(t,'me',msg);return {hookSpecificOutput:{hookEventName:event,additionalContext:msg}}}
     }
     if(!['PreToolUse','PermissionRequest','approval'].includes(event))return {}
     t.now=title(name)
+    if(!s.isClientActive())return dsh?{decision:'ask'}:{}
     const p=s.policy.get(t),talk=name==='AskUserQuestion'||name==='ExitPlanMode'
     // Claude 真要问时会另发 PermissionRequest，所以执行前这一步交给电脑自己的权限模式判断
     if(tool==='claude'&&event==='PreToolUse'&&!talk&&(p==='follow'||p==='auto'))return {}
@@ -118,7 +123,7 @@ export function handler(s,scanner,ms=42000){
     }
     if(e.agent_id)card.inner=true
     const r=await s.policy.gate(t,card,signal)
-    if(dsh)return r
+    if(dsh)return r.decision==='passthrough'?{decision:'ask'}:r
     if(card.kind==='plan'&&r.decision==='allow'){
       const lines=card.text.split('\n').filter(x=>/^\s*(?:\d+[.、)]|[-*])\s*/.test(x))
       steps(t,lines.length?lines:[card.text],0)

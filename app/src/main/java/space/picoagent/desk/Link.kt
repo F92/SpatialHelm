@@ -34,6 +34,8 @@ class Link(config:JSONObject) {
     var online by mutableStateOf(false)
     var status by mutableStateOf("连接中")
     var snapshot by mutableStateOf(JSONObject())
+    var tasks by mutableStateOf<List<Task>>(emptyList())
+    private var cachedTasks=mapOf<String,Pair<String,Task>>()
     // 头显和电脑的时钟可能差几分钟，算“几分钟前”时要扣掉
     var skew=0L
     val quota get() = engine("codex").optJSONObject("quota")
@@ -41,17 +43,16 @@ class Link(config:JSONObject) {
     val projects get()=snapshot.optJSONArray("projects").strings()
     // 按文件夹自动建的项目，没有会话时不占地方
     val automatic get()=snapshot.optJSONObject("bindings")?.let{b->b.keys().asSequence().map{b.text(it)}.toSet()}.orEmpty()
-    val tasks by derivedStateOf { snapshot.optJSONArray("tasks").objects().map { Task(this,it) } }
     val system get()=when(os){"linux"->"Linux";"win32"->"Windows";else->"macOS"}
     fun policy(tool:String)=snapshot.optJSONObject("defaults")?.text(tool).orEmpty().ifEmpty{snapshot.text("global").ifEmpty{"follow"}}
 
-    private suspend fun request(path:String, data:JSONObject? = null):JSONObject? = withContext(Dispatchers.IO) {
+    private suspend fun request(path:String, data:JSONObject? = null, timeoutMs:Int? = null):JSONObject? = withContext(Dispatchers.IO) {
         val c = URL(url+path).openConnection(java.net.Proxy.NO_PROXY) as HttpsURLConnection
         try {
             c.sslSocketFactory = socket
             c.instanceFollowRedirects = false
-            c.connectTimeout = 3500
-            c.readTimeout = if(data==null) 5500 else 52000
+            c.connectTimeout = timeoutMs ?: 3500
+            c.readTimeout = timeoutMs ?: if(data==null) 5500 else 52000
             c.setRequestProperty("Authorization","Bearer $token")
             if(data!=null) {
                 c.requestMethod="POST"
@@ -73,7 +74,20 @@ class Link(config:JSONObject) {
             try {
                 val next=request("/state?version="+snapshot.text("version"))
                 if(next!=null){
+                    val prev=cachedTasks
+                    val nextMap=LinkedHashMap<String,Pair<String,Task>>()
+                    val nextList=withContext(Dispatchers.Default){
+                        next.optJSONArray("tasks").objects().map{obj->
+                            val id=obj.text("id")
+                            val sig=obj.toString()
+                            val hit=prev[id]?.takeIf{it.first==sig}?.second?:Task(this@Link,obj)
+                            nextMap[id]=sig to hit
+                            hit
+                        }
+                    }
+                    cachedTasks=nextMap
                     skew=System.currentTimeMillis()-next.optLong("now",System.currentTimeMillis())
+                    tasks=nextList
                     snapshot=next
                     Log.i("PicoDesk","sync tasks=${tasks.size}")
                 }
@@ -84,7 +98,7 @@ class Link(config:JSONObject) {
                 online=false
                 status=if(e is SSLException)"证书不匹配" else "离线"
             }
-            delay(if(!online) 3000L else if(tasks.any { it.state=="run" }) 380L else 1250L)
+            delay(if(!online) 3000L else if(tasks.any { it.state=="run" }) 750L else 1500L)
         }
     }
     suspend fun image(key:String)=withContext(Dispatchers.IO){
@@ -105,6 +119,7 @@ class Link(config:JSONObject) {
         }finally{c.disconnect()}
     }
     suspend fun action(data:JSONObject)=request("/action",data.put("nonce",UUID.randomUUID().toString()))?:JSONObject()
+    suspend fun leave(){runCatching{request("/action",JSONObject().put("type","leave").put("nonce",UUID.randomUUID().toString()),1500)}}
     companion object {
         fun load(context:Context):List<Link> = runCatching {
             JSONArray(File(context.filesDir,"hosts.json").readText()).objects().map { Link(it) }
@@ -139,6 +154,7 @@ class Task(val link:Link,val raw:JSONObject) {
     val live=raw.optBoolean("live")
     val stopping=raw.optBoolean("stopping")
     val since=raw.optLong("since",raw.optLong("at"))
+    val lastAt=raw.optLong("lastAt",messages.maxOfOrNull{it.optLong("at")}?.takeIf{it>0}?:raw.optLong("at"))
     val tool=raw.text("tool")
     val engine=engines[tool]?:tool
     val subs=raw.optJSONArray("subs").strings()

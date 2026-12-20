@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -19,9 +20,7 @@ import com.pico.spatial.ui.foundation.dsl.*
 import com.pico.spatial.ui.foundation.dsl.launch as spatialLaunch
 import com.pico.spatial.ui.foundation.layout.offset as depth
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
-import com.pico.spatial.ui.platform.containers.LocalWindowContainerParamsUpdater
 import com.pico.spatial.ui.platform.containers.SpatialNavigator
-import com.pico.spatial.ui.platform.resize.CaptionBarType
 import com.pico.spatial.ui.platform.resize.ContainerResizeType
 import com.pico.spatial.ui.platform.stub.SpatialLaunchActivity
 import kotlinx.coroutines.*
@@ -50,32 +49,13 @@ class DeskApp:Application(){
         ru.noties.jlatexmath.JLatexMathAndroid.init(this)
         core=Core(this,Link.load(this))
         spatialLaunch {
-            // 平时只有状态栏这一小条
+            // 打开应用直接进入主界面，不再经过独立的小状态栏窗口
             DefaultWindowContainer{
-                val frame=LocalWindowContainerParamsUpdater.current
-                LaunchedEffect(Unit){frame.setCaptionBarType(CaptionBarType.AutomaticHide)}
-                Shell(core,null){BarView(it,Modifier.windowConstraints(width=BarWide,height=BarTall))}
-            }
-            // 主界面从状态栏旁边开出来
-            WindowContainer("desk",form=Form.Planar,defaultSize=WindowContainerSize(Wide,Tall),resizeType=ContainerResizeType.ContentSize,
-                enableMaterialBackground=false,worldScale=WorldScale.Dynamic,placement={
-                    val bar=containers.firstOrNull{it.id!="pane"&&it.id!="desk"}
-                    when{bar==null->Placement.none();core.below->Placement.bottom(bar);else->Placement.top(bar)}
-                }){
                 Shell(core,null){DeskView(it,Modifier.windowConstraints(width=Wide,height=Tall))}
             }
-            // 会话、新会话和设置各开各的窗口，可以单独挪、单独关
+            // 会话、新会话和设置独立开窗，直接出现在主界面正前方，可自由挪动或关闭
             WindowContainer("pane",form=Form.Planar,defaultSize=WindowContainerSize(760.dp,800.dp),resizeType=ContainerResizeType.ContentSize,
-                enableMaterialBackground=false,worldScale=WorldScale.Dynamic,placement={
-                    val main=containers.firstOrNull{it.id=="desk"}
-                    val mate=containers.firstOrNull{it.id=="pane"&&it.tag==core.beside}
-                    when{
-                        mate!=null->Placement.right(mate)
-                        main==null->Placement.none()
-                        core.left->Placement.left(main)
-                        else->Placement.right(main)
-                    }
-                }){
+                enableMaterialBackground=false,worldScale=WorldScale.Dynamic,placement={Placement.none()}){
                 val root=bundle?.let{b->Page(b.getString("kind").orEmpty(),core.hosts.find{it.name==b.getString("host")},b.getString("id").orEmpty(),b.getString("project").orEmpty())}
                 Shell(core,root){PaneView(it,bundle?.getString("tag").orEmpty(),Modifier.windowConstraints(minWidth=660.dp,minHeight=620.dp,maxWidth=1080.dp,maxHeight=1000.dp))}
             }
@@ -86,12 +66,13 @@ class DeskApp:Application(){
 @Composable private fun Shell(core:Core,root:Page?,content:@Composable (Desk)->Unit)=PicoTheme{
     val nav=LocalSpatialNavigator.current
     val d=remember{Desk(core,nav).also{if(root!=null)it.pages.add(root)}}
-    DisposableEffect(core){core.hold();onDispose{core.free()}}
+    LifecycleStartEffect(core){core.hold();onStopOrDispose{core.free()}}
     LaunchedEffect(d.notice){if(d.notice!=""){delay(4800);d.notice=""}}
     content(d)
 }
 const val LOOSE="未归类"
-fun Modifier.lift(z:Int)=depth(z.dp)
+// 仅保留真正浮在最上层的弹窗（高度 >= 40）独立空间层，普通平面块合并为单层渲染
+fun Modifier.lift(z:Int)=if(z>=40)depth(z.dp) else this
 
 private suspend fun chime(){
     val rate=24000
@@ -110,8 +91,8 @@ private suspend fun chime(){
 }
 
 data class Page(val kind:String,val host:Link?=null,val id:String="",val project:String=""){val key get()=kind+"/"+host?.name+"/"+id}
-// 开着的窗口：里面是什么、系统里的标签、停在哪一侧
-class Pane(val key:String,val tag:String,val side:Int)
+// 开着的窗口：里面是什么、系统里的标签
+class Pane(val key:String,val tag:String)
 class Note(val event:String,val task:String,val host:String,val title:String,val label:String,val text:String,val at:Long,seen:Boolean,gone:Boolean=false){
     var seen by mutableStateOf(seen)
     var gone by mutableStateOf(gone)
@@ -141,12 +122,6 @@ class Core(val ctx:Context,val hosts:List<Link>){
     // 会话窗口已经开着时，再点一次就让它闪一下
     var ping by mutableStateOf("" to 0)
     var wanted by mutableStateOf("")
-    // 等着在状态栏上弹的；主界面开没开，是不是正在收
-    val pops=mutableStateListOf<Note>()
-    var desk by mutableStateOf(false)
-    var folding by mutableStateOf(false)
-    var below by mutableStateOf(prefs.getBoolean("below",false))
-    var beside="";var left=false
     private var serial=0
     var clock by mutableLongStateOf(System.currentTimeMillis())
     var alerts by mutableStateOf(prefs.getBoolean("alerts",true))
@@ -157,17 +132,31 @@ class Core(val ctx:Context,val hosts:List<Link>){
         skins.find{it.id==prefs.getString("skin",null)}?.let{skin=it}
         runCatching{JSONArray(prefs.getString("notes","[]"))}.getOrNull().objects().forEach{notes.add(Note(it.text("event"),it.text("task"),it.text("host"),it.text("title"),it.text("label"),it.text("text"),it.optLong("at"),it.optBoolean("seen"),it.optBoolean("gone")))}
     }
-    // 只要还有一个窗口开着，就继续跟电脑同步
+    // 只要还有一个窗口在前台开着，就继续跟电脑同步；全部退出或隐藏后立即通知电脑释放会话控制权
     private var holders=0
     private var work:Job?=null
+    private var leaving:Job?=null
     fun hold(){
-        if(holders++>0)return
+        leaving?.cancel();leaving=null
+        holders++
+        if(work?.isActive==true)return
         work=scope.launch{
             hosts.forEach{h->launch{h.watch()};launch{snapshotFlow{h.snapshot}.collect{news(h)}}}
             launch{while(true){clock=System.currentTimeMillis();delay(15000)}}
         }
     }
-    fun free(){if(--holders==0){work?.cancel();work=null}}
+    fun free(){
+        holders=(holders-1).coerceAtLeast(0)
+        if(holders>0)return
+        leaving?.cancel()
+        leaving=scope.launch{
+            delay(300)
+            if(holders==0){
+                work?.cancel();work=null
+                hosts.forEach{h->launch(Dispatchers.IO){h.leave()}}
+            }
+        }
+    }
 
     fun minutes(t:Task)=((clock-t.link.skew-t.since)/60000).coerceAtLeast(0)
     fun live(n:Note)=tasks.find{it.eventId==n.event&&it.waiting}
@@ -179,7 +168,7 @@ class Core(val ctx:Context,val hosts:List<Link>){
             val age=(System.currentTimeMillis()-h.skew-t.since)/60000
             notes.add(0,Note(t.eventId,t.id,h.name,t.name,t.label,gist(t).take(300),t.since+h.skew,if(wait)t.prompt==null&&age>=30 else age>=10))
             added=true
-            if(t.prompt!=null||age<(if(wait)30 else 2)){tell(t);pops.add(notes[0]);if(pops.size>12)pops.removeAt(0)}
+            if(t.prompt!=null||age<(if(wait)30 else 2))tell(t)
         }
         if(!added)return
         val now=tasks.map{it.eventId}.toSet()
@@ -200,21 +189,16 @@ class Core(val ctx:Context,val hosts:List<Link>){
                 .setContentTitle(t.label).setContentText(t.link.name+" · "+t.engine).setContentIntent(pi).setAutoCancel(true).build())
         }
     }
-    // 先放右边，再放左边，第三个接在右边那个的外侧；最多同时开三个
+    // 独立新窗口直接出现在主界面正前方；最多同时保留三个
     fun show(nav:SpatialNavigator,p:Page){
         val old=panes.find{it.key==p.key}
         if(old!=null)ping=p.key to ping.second+1
         else if(panes.size>=3)nav.closeWindowContainer("pane",panes.first().tag)
         val tag=old?.tag?:(p.key+"#"+(++serial)+System.currentTimeMillis())
-        val rest=if(panes.size>=3)panes.drop(1) else panes
-        val side=(0..2).first{s->rest.none{it.side==s}}
-        left=side==1;beside=if(side==2)rest.firstOrNull{it.side==0}?.tag.orEmpty() else ""
-        next=side
         nav.openWindowContainer("pane",tag,Bundle().apply{putString("kind",p.kind);putString("host",p.host?.name);putString("id",p.id);putString("project",p.project);putString("tag",tag)})
-        Log.i("PicoDesk","open ${p.kind} side $side panes ${panes.size} again ${old!=null}")
+        Log.i("PicoDesk","open ${p.kind} panes ${panes.size} again ${old!=null}")
     }
-    private var next=0
-    fun opened(key:String,tag:String){val side=panes.find{it.tag==tag}?.side?:next;panes.removeAll{it.tag==tag};panes.add(Pane(key,tag,side))}
+    fun opened(key:String,tag:String){panes.removeAll{it.tag==tag};panes.add(Pane(key,tag))}
     fun closed(tag:String){panes.removeAll{it.tag==tag}}
 }
 

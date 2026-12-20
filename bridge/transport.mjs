@@ -38,11 +38,13 @@ export function api(s,config,images){
     if(q.socket.remoteAddress!==config.device||token.length!==auth.length||!timingSafeEqual(token,auth))return end(403,{})
     try{
       if(q.method==='GET'&&/^\/state(\?|$)/.test(q.url)){
+        s.heartbeat?.()
         const version=epoch+'-'+s.version
         if(q.url==='/state?version='+version)return end(204)
         return end(200,{version,...s.snapshot()})
       }
       if(q.method==='GET'&&q.url.startsWith('/image?id=')){
+        s.heartbeat?.()
         const {mime,data}=await images.fetch(q.url.slice(10))
         res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-store','Content-Length':data.length});return res.end(data)
       }
@@ -51,6 +53,7 @@ export function api(s,config,images){
       for await(const part of q){body+=part;if(body.length>30000)return end(413,{})}
       const a=JSON.parse(body)
       if(!/^[a-f0-9-]{36}$/.test(a.nonce))return end(400,{})
+      if(a.type!=='leave')s.heartbeat?.()
       if(!receipts.has(a.nonce)){
         if(receipts.size>=1000)receipts.delete(receipts.keys().next().value)
         receipts.set(a.nonce,s.action(a))

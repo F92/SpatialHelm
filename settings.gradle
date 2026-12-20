@@ -13,5 +13,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "PicoSpace"
+rootProject.name = "SpatialHelm"
 include ":app"

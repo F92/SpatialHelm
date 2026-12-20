@@ -3,7 +3,8 @@
   <h1>SpatialHelm · Agent 主控台</h1>
   <p><strong>面向 PICO Space Pro 的原生空间 AI Agent 控制中心</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.4.0-4273B8?style=flat-square" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.5.0-4273B8?style=flat-square" />
+    <img alt="Platform" src="https://img.shields.io/badge/host-macOS%20tested-111111?style=flat-square&logo=apple&logoColor=white" />
     <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.0.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white" />
     <img alt="PICO Spatial SDK" src="https://img.shields.io/badge/PICO%20Spatial%20SDK-6.3.4-00A4FF?style=flat-square" />
     <img alt="Android" src="https://img.shields.io/badge/Android%20API-35-3DDC84?style=flat-square&logo=android&logoColor=white" />
@@ -26,15 +27,16 @@
 **SpatialHelm** 是一款为 **PICO Space Pro** 打造的原生空间应用（Kotlin 2.0 + Compose + PICO Spatial SDK 6.3.4），配合每台电脑上运行的轻量 **Node.js 桥接服务**（无第三方 npm 依赖），让你在空间环境中统一查看、分组、审批和续接本机上的多个编程 Agent 会话。
 
 > [!NOTE]
-> 本仓库仅提供源码和合成测试数据。配对配置、运行日志、会话内容、开发工具链和签名文件均由使用者在本地管理。
+> - **平台说明**：电脑端桥接服务、钩子配置与 USB 配对安装流程**目前仅在 macOS 上测试过**（Windows / Linux 尚未实测）。
+> - 本仓库仅提供源码和合成测试数据。配对配置、运行日志、会话内容、开发工具链和签名文件均由使用者在本地管理。
 
 ---
 
 ## 核心特性
 
-- **多引擎统一看板** — 同时接入 **Claude Code**、**Codex**、**Antigravity** 与 **DeepSeek Harness**，按项目横向滑动管理，支持多台电脑（最多 3 台）合并到同一头显。
-- **空间多窗口与手势交互** — 平时折叠为小状态栏；主界面采用分体式布局（左侧设备/用量/设置、上方通知栏、中间项目列、底部筛选与新建），最多同时展开 3 个独立会话窗口，支持拖拽改组、缩放和三种配色（晴空 / 墨蓝 / 冰川）。
-- **细粒度权限与防误触审批** — 提供「跟随电脑 / 需我批准 / Auto / 只读」四档策略，按会话 → 引擎默认 → 全局默认逐级覆盖；通知栏审批按钮解锁前需等待 `0.7s`，普通文字无法批准命令。
+- **多引擎统一看板** — 同时接入 **Claude Code**、**Codex**、**Antigravity** 与 **DeepSeek Harness**，按项目横向滑动管理，每个项目列自动将**最新有消息的对话置顶**，支持多台 Mac（最多 3 台）合并到同一头显。
+- **空间多窗口与眼手交互聚焦** — 打开应用直入分体式主界面（左侧设备/用量/设置、上方通知栏、中间项目列、底部筛选与新建）；点开会话或设置时，独立窗口直接在主界面**正前方**弹出（最多同时 3 个，可自由拖拽与缩放）。针对眼动追踪 + 捏合手势提供系统进程外高对比度注视聚焦边框，采用零动画极速渲染。
+- **细粒度权限与退出即归还控制权** — 提供「跟随电脑 / 需我批准 / Auto / 只读」四档策略，按会话 → 引擎默认 → 全局默认逐级覆盖；审批按钮解锁前需等待 `0.7s`。**关闭头显应用、切回桌面或摘下头显休眠时，桥接服务会自动立即释放所有挂起会话，将控制权无缝交回电脑。**
 - **轻量、零外部桥接依赖** — 桥接层纯使用 Node.js 内置模块与权限为 `0600` 的本机 Unix 套接字；头显与电脑之间通过证书固定（Certificate Pinning）的 HTTPS 局域网通道通信。
 
 ---
@@ -68,13 +70,14 @@ flowchart LR
 
 ### 环境准备
 
+- **macOS**（目前仅在 Mac 上测试过）
 - **Node.js** 26
-- **JDK** 17（`JAVA_HOME`）
-- **Android SDK** 35 与 ADB（`ANDROID_HOME`）
-- **Gradle** 8.10.2（加入 `PATH`）
+- **JDK** 17（`JAVA_HOME`，仅本地从源码编译 APK 时需要）
+- **Android SDK** 35 与 ADB（`ANDROID_HOME`，仅需 ADB 即可安装 Release 预编译包）
+- **Gradle** 8.10.2（加入 `PATH`，仅本地编译时需要）
 - 已授权的 PICO Space Pro（`swan`）及同一局域网环境
 
-> 首次构建请去掉 `--offline` 以下载依赖。调试签名与 ADB 配置保存在本地；当前 release 构建也共用调试签名，以便覆盖安装时保留配对数据，仅用于本地安装。
+> 若使用 GitHub Release 中附带的同签名预编译包，可将 `SpatialHelm-v0.5.0-debug.apk` 与 `SpatialHelm-v0.5.0-release.apk` 分别放入 `app/build/outputs/apk/debug/app-debug.apk` 和 `app/build/outputs/apk/release/app-release.apk`，跳过步骤 1 的 Gradle 编译直接配对安装。首次从源码构建请去掉 `--offline` 以下载依赖。
 
 ### 1. 测试与构建
 
@@ -145,20 +148,20 @@ node bridge/setup-agents.mjs --uninstall
 ## 日常使用
 
 <details>
-<summary><strong>界面布局、状态栏与手势操作</strong></summary>
+<summary><strong>界面布局与眼手交互操作</strong></summary>
 
-- **折叠状态栏**：平时显示等待中 / 运行中 / 待验收数量与时间，点按展开或收起主界面。新通知到来时会短暂展开（多条合并为一条），展开期间点击可直接定位对应会话。可在设置的「状态栏」中选择主界面在上方或下方展开，动画规则定义在 `Motion.kt`。
-- **分体式主界面**：左侧放标志、设备筛选、各家用量与设置；顶部是通知栏；中间横向滑动浏览项目列；底部放筛选与「新会话」。所有按钮按手势放大，最小尺寸 `48`。
-- **会话卡片与项目分组**：每张卡片右侧半圆指示状态（主色：运行中 / 步骤进度；暖色：等你；浅蓝：待验收）。长按拖动可跨项目归类（拖至左右边缘自动滚动，拖至下方虚线框新建项目），仅改变分组，不移动实际工作目录。已通过会话会在项目内收起；点击项目名可改名。
+- **直入分体式主界面**：打开应用直接呈现主界面——左侧放标志、设备筛选、各家用量与设置；顶部是通知栏；中间横向滑动浏览项目列；底部放筛选与「新会话」，支持三种配色（晴空 / 墨蓝 / 冰川）。关闭主界面即一并收起子窗口并立即把会话控制权交回电脑。
+- **眼手交互聚焦**：所有按钮、菜单选项、题卡、筛选标签与会话卡片均带有进程外眼动注视高亮描边（最小触控尺寸 `48`），视线盯住即可清晰确认聚焦目标，再捏合手指触发。
+- **会话卡片、最新置顶与项目分组**：每个项目列按最新消息或实时活动时间降序排列，最新有消息的对话始终位于列顶。每张卡片右侧半圆指示状态（主色：运行中 / 步骤进度；暖色：等你；浅蓝：待验收）。长按拖动可跨项目归类（拖至左右边缘自动滚动，拖至下方虚线框新建项目），仅改变分组，不移动实际工作目录。已通过会话会在项目内收起；点击项目名可改名。
 - **新建会话**：点击右下角「新会话」或项目名旁的「＋」可预选归属。可在检测到的目录中选择，或输入可信绝对路径；也可在本地服务配置中增加 `workspaces` 路径数组后重启服务。
 
 </details>
 
 <details>
-<summary><strong>通知栏、多窗口与对话视图</strong></summary>
+<summary><strong>通知栏、正前方独立窗口与对话视图</strong></summary>
 
 - **通知栏排序**：优先显示可当场处理的审批，其次是其他待处理项，最后是刚完成的任务。命令可完整展示时支持直接允许/拒绝，否则仅显示「看命令」。下拉可查看全部通知（最多 60 条），按钮解锁需等待 `0.7s`，审批前请核对来源、原因和命令。
-- **多会话窗口**：点击卡片在主界面旁开启独立窗口（右 → 左 → 最右外侧，最多同时 3 个；再开会关闭最早窗口并保留未发送草稿），可单独移动、缩放与关闭。
+- **正前方独立会话窗口**：点击卡片会在主界面正前方弹出独立窗口（最多同时保留 3 个；再开会关闭最早窗口并保留未发送草稿），可单独拖拽移动、缩放与关闭。
 - **简洁对话视图**：默认仅显示你与助手的对话，隐藏工具调用、系统提醒、环境说明与 Codex 内部审查线程。每轮用不同颜色框区分；过程短句合并为「过程中说了 N 句」，超长提示词自动折叠。运行中支持排队、切换发送时机与撤回；停止仅中断后续工作，已落盘改动保留。步骤、改动与子任务各有独立标签页。
 
 </details>
@@ -173,7 +176,7 @@ node bridge/pair.mjs --merge .private/host.json
 ./install.sh
 ```
 
-Windows / Linux 的配对元数据可以合并，缩略图生成依赖 macOS 的 `sips`。
+目前仅在 macOS 上测试过（缩略图生成同样依赖 macOS 的 `sips`）。
 
 </details>
 
@@ -200,16 +203,15 @@ Windows / Linux 的配对元数据可以合并，缩略图生成依赖 macOS 的
 SpatialHelm/
 ├── app/                     # PICO Space Pro 原生空间应用 (Kotlin + Compose)
 │   └── src/main/java/space/picoagent/desk/
-│       ├── Desk.kt          # 入口与主界面布局
-│       ├── Bar.kt           # 折叠状态栏
-│       ├── Board.kt         # 项目看板与拖拽分组
+│       ├── Desk.kt          # 入口、空间窗口配置与生命周期同步
+│       ├── Board.kt         # 项目看板、最新消息置顶与拖拽分组
 │       ├── Panels.kt        # 会话窗口、审批与设置面板
-│       ├── Controls.kt      # 空间手势控件与按钮
-│       ├── Motion.kt        # 动画曲线与展开规则
+│       ├── Controls.kt      # 空间控件、按钮与眼手注视聚焦框 (FocusBox)
+│       ├── Motion.kt        # 零动画即时状态容器与分段指示
 │       ├── Notice.kt        # 通知栏与排序
 │       ├── Rich.kt          # 富文本渲染
 │       ├── Formula.kt       # LaTeX 公式渲染 (JLatexMath)
-│       └── Link.kt          # 证书固定 HTTPS 通信客户端
+│       └── Link.kt          # 证书固定 HTTPS 客户端与离开信号
 ├── bridge/                  # 本地 Node.js 桥接服务（零外部依赖）
 │   ├── server.mjs           # HTTPS 服务与路由
 │   ├── scan.mjs             # 会话扫描与增量读取
