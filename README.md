@@ -1,7 +1,7 @@
 <div align="center">
   <img src="app/src/main/res/drawable-nodpi/desk_icon.png" alt="SpatialHelm Icon" width="96" />
   <h1>SpatialHelm · Agent 主控台</h1>
-  <p><strong>面向 PICO Space Pro 的原生空间 AI Agent 控制中心（PicoSpace 0.4）</strong></p>
+  <p><strong>面向 PICO Space Pro 的原生空间 AI Agent 控制中心</strong></p>
   <p>
     <img alt="Version" src="https://img.shields.io/badge/version-0.4.0-4273B8?style=flat-square" />
     <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.0.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white" />
